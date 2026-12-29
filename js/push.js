@@ -5,10 +5,18 @@
 //   "blocked"     the person said no (or the browser setting is off); only they can change it, in their browser or phone settings
 //   "unsupported" this browser cannot do it
 import { call } from "./api.js";
+import { getSession } from "./auth.js";
 
 const SYNC_KEY = "tol_push_sync";
 const DISMISS_KEY = "tol_push_dismiss";
 const DISMISS_DAYS = 14;
+// whose alerts this phone carries. After Sign out the phone stays registered for greetings, so the next person to sign in on it
+// must not be taken for its owner until they turn alerts on themselves.
+const OWNER_KEY = "tol_push_owner";
+
+const me = () => { const s = getSession(); return s && s.user ? String(s.user.id) : ""; };
+const owner = () => { try { return localStorage.getItem(OWNER_KEY) || ""; } catch (e) { return ""; } };
+const claim = () => { try { localStorage.setItem(OWNER_KEY, me()); } catch (e) {} };
 
 export const isIos = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 export const isInstalled = () => (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) || navigator.standalone === true;
@@ -35,7 +43,8 @@ export async function pushState() {
   if (!pushSupported()) return isIos() && !isInstalled() ? "install" : "unsupported";
   if (Notification.permission === "denied") return "blocked";
   const sub = await currentSubscription();
-  return sub && Notification.permission === "granted" ? "on" : "off";
+  const mine = !owner() || owner() === me();
+  return sub && Notification.permission === "granted" && mine ? "on" : "off";
 }
 
 // Must be called from a tap (the browser only asks for permission after one).
@@ -56,6 +65,7 @@ export async function enablePush() {
   if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: wanted });
   await call("push.subscribe", { endpoint: sub.endpoint, keys: sub.toJSON().keys, userAgent: navigator.userAgent });
   try { localStorage.setItem(SYNC_KEY, String(Date.now())); } catch (e) {}
+  claim();
 }
 
 export async function disablePush() {
@@ -63,19 +73,27 @@ export async function disablePush() {
   if (!sub) return;
   try { await call("push.unsubscribe", { endpoint: sub.endpoint }); } catch (e) { /* removed from this phone anyway */ }
   await sub.unsubscribe();
+  try { localStorage.removeItem(OWNER_KEY); } catch (e) {}
 }
 
 export async function sendTest() {
   return call("push.test");
 }
 
-// Called at sign-out: this phone stops getting that person's alerts. Never blocks signing out for long.
+// Called at sign-out: this phone stops getting that person's work alerts. It stays registered for greetings from Traction
+// Outsourcing. If the server cannot confirm that, the phone is removed altogether, so private alerts never follow a signed-out
+// person. Never blocks signing out for long.
 export async function deviceOff() {
   try {
     const sub = await Promise.race([currentSubscription(), new Promise((r) => setTimeout(() => r(null), 1500))]);
     if (!sub) return;
-    await Promise.race([call("push.unsubscribe", { endpoint: sub.endpoint }), new Promise((r) => setTimeout(r, 2500))]);
-    await sub.unsubscribe();
+    if (!owner()) claim();
+    try { localStorage.removeItem(SYNC_KEY); } catch (e) {}        // the next sign-in turns the work alerts back on at once
+    const kept = await Promise.race([
+      call("push.signOut", { endpoint: sub.endpoint }).then(() => true, () => false),
+      new Promise((r) => setTimeout(() => r(false), 2500)),
+    ]);
+    if (!kept) await sub.unsubscribe();
   } catch (e) { /* signing out matters more */ }
 }
 
@@ -88,6 +106,7 @@ export async function syncDevice() {
     const sub = await currentSubscription();
     await call("push.subscribe", { endpoint: sub.endpoint, keys: sub.toJSON().keys, userAgent: navigator.userAgent }, { quiet: true });
     localStorage.setItem(SYNC_KEY, String(Date.now()));
+    claim();
   } catch (e) { /* try again tomorrow */ }
 }
 
