@@ -24,7 +24,7 @@ async function phoneAlerts(host) {
   await registerWorker();
   const state = await pushState();
   const copy = {
-    on: ["Phone alerts are on for this device.", "You get a pop-up, vibration and sound here even when the app is closed. The sound and vibration follow this phone's own notification settings."],
+    on: ["Phone alerts are on for this device.", "You get a pop-up, vibration and sound here even when the app is closed. The sound and vibration follow this phone's own notification settings. Signing out stops your work alerts, but greetings from Traction Outsourcing may still arrive; Turn off on this device stops everything."],
     off: ["Get alerts on this device", "Turn them on to get a pop-up, vibration and sound when something needs you, even when the app is closed. You can turn them off here at any time."],
     install: ["Get alerts on your iPhone", "Apple only allows alerts for apps on the Home Screen. In Safari tap the Share button, choose Add to Home Screen, then open the app from your Home Screen, sign in and come back to this page to turn alerts on. (iOS 16.4 or newer.)"],
     blocked: ["Alerts are blocked on this device", "Allow notifications for this site in your browser or phone settings, then reload this page."],
